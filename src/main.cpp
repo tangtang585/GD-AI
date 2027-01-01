@@ -1,12 +1,12 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PauseLayer.hpp>
 #include <algorithm>
 #include <string>
 
 using namespace geode::prelude;
 
-// Offline adaptive spike-jump prototype.
-// Per-level learning is stored as a JSON object in Geode's mod save data.
+// Offline adaptive spike-jump prototype with per-level JSON learning.
 class $modify(GDAIPlayLayer, PlayLayer) {
     struct Fields {
         bool enabled = true;
@@ -24,7 +24,8 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         CCLabelBMFont* toggleLabel = nullptr;
     };
 
-    std::string levelKey() const {
+    // Not const: Geode's m_fields accessor is non-const.
+    std::string levelKey() {
         return std::to_string(m_fields->levelID);
     }
 
@@ -97,7 +98,6 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         PlayLayer::onEnter();
         loadLearning();
 
-        // Large, touch-friendly switch placed away from the pause button.
         if (!m_fields->toggleLabel) {
             auto label = CCLabelBMFont::create(
                 m_fields->enabled ? "GD-AI: ON" : "GD-AI: OFF",
@@ -112,7 +112,6 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             auto win = CCDirector::get()->getWinSize();
             menu->setPosition({win.width - 112.f, win.height - 82.f});
             this->addChild(menu, 10000);
-
             m_fields->toggleLabel = label;
         }
         refreshToggleLabel();
@@ -123,6 +122,10 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         loadLearning();
 
         auto& f = m_fields;
+        // Also pick up changes made from the pause menu.
+        f->enabled = Mod::get()->getSavedValue<bool>("ai-enabled", f->enabled);
+        refreshToggleLabel();
+
         if (!f->enabled || !m_player1 || !m_objects) return;
 
         f->cooldown = std::max(0.f, f->cooldown - dt);
@@ -187,5 +190,48 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             m_player1->releaseButton(PlayerButton::Jump);
         }
         PlayLayer::onQuit();
+    }
+};
+
+// A second large toggle is available on the pause screen.
+class $modify(GDAIPauseLayer, PauseLayer) {
+    struct Fields {
+        CCLabelBMFont* toggleLabel = nullptr;
+    };
+
+    void refreshPauseToggle() {
+        if (m_fields->toggleLabel) {
+            bool enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
+            m_fields->toggleLabel->setString(enabled ? "GD-AI: ON" : "GD-AI: OFF");
+        }
+    }
+
+    void onToggleAIFromPause(CCObject*) {
+        bool enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
+        enabled = !enabled;
+        Mod::get()->setSavedValue<bool>("ai-enabled", enabled);
+        refreshPauseToggle();
+    }
+
+    void customSetup() {
+        PauseLayer::customSetup();
+
+        auto label = CCLabelBMFont::create(
+            Mod::get()->getSavedValue<bool>("ai-enabled", true)
+                ? "GD-AI: ON" : "GD-AI: OFF",
+            "bigFont.fnt"
+        );
+        label->setScale(1.25f);
+
+        auto item = CCMenuItemLabel::create(
+            label, this, menu_selector(GDAIPauseLayer::onToggleAIFromPause)
+        );
+        auto menu = CCMenu::create(item, nullptr);
+        auto win = CCDirector::get()->getWinSize();
+        menu->setPosition({win.width - 105.f, 68.f});
+        this->addChild(menu, 10000);
+
+        m_fields->toggleLabel = label;
+        refreshPauseToggle();
     }
 };
