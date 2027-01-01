@@ -1,12 +1,16 @@
 # GD-AI
 
-Experimental Geode mod prototype targeting Windows x64 and Android arm64.
+Experimental Geode mod for Geometry Dash 2.2091 targeting Windows x64 and Android arm64.
 
-## Prototype behavior
-- Scans level objects for standard small spike objects (object ID 8).
-- Attempts a short jump inside a fixed distance window.
+## Offline learning
 
-## Limits
-This is not a universal AI solver. It does not yet understand all obstacles, game modes, speed changes, portals, moving hazards, or custom level mechanics. It has not been compiled or device-tested and is not a verified installable `.geode` binary.
+- No API key, account, internet connection, or cloud model is required.
+- Learns a small spike-jump timing adjustment from successful clears and deaths.
+- Saves the learned timing and sample counts locally through Geode saved data.
+- Learning is limited to the current basic spike-detection prototype.
 
-The MIT license is intentionally omitted until successful compilation and Android device testing are confirmed, as requested.
+## Current limits
+
+This is not a general-purpose AI solver. It currently detects standard spike objects and adapts one jump-distance value. It does not yet understand every obstacle, game mode, speed change, portal, moving hazard, or custom mechanic.
+
+The build must still pass CI and be tested in Geometry Dash on a real Android device before this project is described as fully verified. The MIT license remains intentionally omitted until those checks pass.

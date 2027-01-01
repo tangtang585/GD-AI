@@ -6,7 +6,7 @@
   },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "developer": "tangtang585",
-  "description": "Experimental automatic jump assistant for Geometry Dash"
+  "description": "Offline adaptive spike-jump assistant for Geometry Dash"
 }
