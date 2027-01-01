@@ -1,9 +1,12 @@
 {
-  "geode": ">=5.0.0",
-  "gd": ">=2.2081",
+  "geode": "5.11.2",
+  "gd": {
+    "win": "2.2081",
+    "android": "2.2081"
+  },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
   "version": "1.0.0",
   "developer": "tangtang585",
-  "description": "Experimental automatic jump assistant for Geometry Dash."
+  "description": "Experimental automatic jump assistant for Geometry Dash"
 }

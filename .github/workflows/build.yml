@@ -1,8 +1,10 @@
 name: Build GD-AI
+
 on:
   workflow_dispatch:
   push:
     branches: ["**"]
+
 jobs:
   build:
     strategy:
@@ -15,14 +17,26 @@ jobs:
           - name: Android64
             os: ubuntu-latest
             target: Android64
+    name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: geode-sdk/build-geode-mod@main
+      - name: Build Geode mod
+        uses: geode-sdk/build-geode-mod@main
         with:
           target: ${{ matrix.target }}
           combine: true
-      - uses: actions/upload-artifact@v4
+
+  package:
+    name: Combine platform builds
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - name: Combine builds into one .geode
+        id: combine
+        uses: geode-sdk/build-geode-mod/combine@main
+      - name: Upload combined .geode
+        uses: actions/upload-artifact@v4
         with:
-          name: GD-AI-${{ matrix.name }}
-          path: build
+          name: GD-AI-Combined
+          path: ${{ steps.combine.outputs.build-output }}
