@@ -6,7 +6,7 @@
   },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "developer": "tangtang585",
-  "description": "Offline mode-aware Geometry Dash controller foundation with per-mode input timing"
+  "description": "Offline Geometry Dash controller with orb, portal, dual and platformer awareness"
 }
