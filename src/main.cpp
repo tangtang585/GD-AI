@@ -1,12 +1,12 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <algorithm>
+#include <string>
 
 using namespace geode::prelude;
 
 // Offline adaptive spike-jump prototype.
-// It learns only a timing offset from observed spike clears and deaths.
-// No network connection, external model, or API key is used.
+// Per-level learning is stored as a JSON object in Geode's mod save data.
 class $modify(GDAIPlayLayer, PlayLayer) {
     struct Fields {
         bool enabled = true;
@@ -20,26 +20,102 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         float lastPlayerX = 0.f;
         int successfulJumps = 0;
         int failedJumps = 0;
+        int levelID = 0;
+        CCLabelBMFont* toggleLabel = nullptr;
     };
+
+    std::string levelKey() const {
+        return std::to_string(m_fields->levelID);
+    }
 
     void loadLearning() {
         auto& f = m_fields;
         if (f->initialized) return;
 
-        f->triggerDistance = std::clamp(
-            Mod::get()->getSavedValue<float>("learned-trigger-distance", 58.f),
-            42.f, 72.f
+        f->levelID = m_level ? m_level->m_levelID : 0;
+        auto allLevels = Mod::get()->getSavedValue<matjson::Value>(
+            "level-learning-json", matjson::Value()
         );
-        f->successfulJumps = Mod::get()->getSavedValue<int>("successful-jumps", 0);
-        f->failedJumps = Mod::get()->getSavedValue<int>("failed-jumps", 0);
+        auto key = levelKey();
+
+        if (allLevels.contains(key)) {
+            auto const& data = allLevels[key];
+            f->triggerDistance = static_cast<float>(
+                data["triggerDistance"].asDouble().unwrapOr(58.0)
+            );
+            f->successfulJumps = static_cast<int>(
+                data["successfulJumps"].asInt().unwrapOr(0)
+            );
+            f->failedJumps = static_cast<int>(
+                data["failedJumps"].asInt().unwrapOr(0)
+            );
+        }
+
+        f->triggerDistance = std::clamp(f->triggerDistance, 42.f, 72.f);
+        f->enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
         f->initialized = true;
     }
 
     void saveLearning() {
         auto& f = m_fields;
-        Mod::get()->setSavedValue<float>("learned-trigger-distance", f->triggerDistance);
-        Mod::get()->setSavedValue<int>("successful-jumps", f->successfulJumps);
-        Mod::get()->setSavedValue<int>("failed-jumps", f->failedJumps);
+        auto allLevels = Mod::get()->getSavedValue<matjson::Value>(
+            "level-learning-json", matjson::Value()
+        );
+
+        matjson::Value data;
+        data["levelID"] = f->levelID;
+        data["triggerDistance"] = f->triggerDistance;
+        data["successfulJumps"] = f->successfulJumps;
+        data["failedJumps"] = f->failedJumps;
+        allLevels[levelKey()] = data;
+
+        Mod::get()->setSavedValue<matjson::Value>("level-learning-json", allLevels);
+    }
+
+    void refreshToggleLabel() {
+        if (m_fields->toggleLabel) {
+            m_fields->toggleLabel->setString(
+                m_fields->enabled ? "GD-AI: ON" : "GD-AI: OFF"
+            );
+        }
+    }
+
+    void onToggleAI(CCObject*) {
+        loadLearning();
+        auto& f = m_fields;
+        f->enabled = !f->enabled;
+        Mod::get()->setSavedValue<bool>("ai-enabled", f->enabled);
+
+        if (!f->enabled && f->jumpHeld && m_player1) {
+            m_player1->releaseButton(PlayerButton::Jump);
+            f->jumpHeld = false;
+        }
+        refreshToggleLabel();
+    }
+
+    void onEnter() {
+        PlayLayer::onEnter();
+        loadLearning();
+
+        // Large, touch-friendly switch placed away from the pause button.
+        if (!m_fields->toggleLabel) {
+            auto label = CCLabelBMFont::create(
+                m_fields->enabled ? "GD-AI: ON" : "GD-AI: OFF",
+                "bigFont.fnt"
+            );
+            label->setScale(1.35f);
+
+            auto item = CCMenuItemLabel::create(
+                label, this, menu_selector(GDAIPlayLayer::onToggleAI)
+            );
+            auto menu = CCMenu::create(item, nullptr);
+            auto win = CCDirector::get()->getWinSize();
+            menu->setPosition({win.width - 112.f, win.height - 82.f});
+            this->addChild(menu, 10000);
+
+            m_fields->toggleLabel = label;
+        }
+        refreshToggleLabel();
     }
 
     void postUpdate(float dt) {
@@ -58,18 +134,15 @@ class $modify(GDAIPlayLayer, PlayLayer) {
 
         const float x = m_player1->getPositionX();
 
-        // A manual restart also clears an unfinished training sample.
         if (f->lastPlayerX > 100.f && x < f->lastPlayerX - 100.f) {
             f->pendingSpike = false;
         }
         f->lastPlayerX = x;
 
-        // Passing the tracked spike safely counts as a successful sample.
         if (f->pendingSpike && x > f->pendingSpikeX + 30.f) {
             f->pendingSpike = false;
             ++f->successfulJumps;
 
-            // Every few clears, cautiously try a slightly later jump.
             if (f->successfulJumps % 3 == 0) {
                 f->triggerDistance = std::max(42.f, f->triggerDistance - 0.5f);
             }
@@ -85,7 +158,6 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             if (dx > 0.f && dx < nearest) nearest = dx;
         }
 
-        // The learned distance shifts the jump window for later attempts.
         if (nearest < f->triggerDistance && nearest > f->triggerDistance - 18.f) {
             m_player1->pushButton(PlayerButton::Jump);
             f->jumpHeld = true;
@@ -96,7 +168,6 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         }
     }
 
-    // A death while a spike sample is pending means the jump was too late.
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         loadLearning();
         auto& f = m_fields;
