@@ -14,6 +14,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         bool enabled = true;
         bool jumpHeld = false;
         bool initialized = false;
+        bool hasSpeedSample = false;
         bool pendingSpike = false;
         bool wasDual = false;
         bool wasPlatformer = false;
@@ -240,12 +241,16 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         }
 
         const float x = m_player1->getPositionX();
-        if (dt > 0.0001f) {
+        if (!f->hasSpeedSample) {
+            // Ignore the first position sample so the spawn offset is not mistaken for speed.
+            f->lastFrameX = x;
+            f->hasSpeedSample = true;
+        } else if (dt > 0.0001f) {
             const float measuredSpeed = std::abs(x - f->lastFrameX) / dt;
             f->estimatedSpeed = f->estimatedSpeed == 0.f
                 ? measuredSpeed : (f->estimatedSpeed * 0.8f + measuredSpeed * 0.2f);
+            f->lastFrameX = x;
         }
-        f->lastFrameX = x;
 
         if (f->lastPlayerX > 100.f && x < f->lastPlayerX - 100.f)
             f->pendingSpike = false;
@@ -271,7 +276,12 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             if (dx > 0.f && dx < nearest && dy < verticalWindow) nearest = dx;
         }
 
-        if (nearest < f->triggerDistance && nearest > f->triggerDistance - 18.f) {
+        // Use a speed-aware lookahead and accept the whole approach window.
+        // The old narrow 18-unit band could be skipped entirely on fast frames,
+        // leaving the player to pass a spike without ever issuing a jump.
+        const float frameLead = f->estimatedSpeed * std::max(dt, 0.f) * 1.5f;
+        const float triggerThreshold = f->triggerDistance + frameLead;
+        if (nearest > 0.f && nearest <= triggerThreshold) {
             m_player1->pushButton(PlayerButton::Jump);
             if (dualNow && m_player2) m_player2->pushButton(PlayerButton::Jump);
             f->jumpHeld = true;
