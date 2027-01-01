@@ -1,0 +1,28 @@
+name: Build GD-AI
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: Win64
+          - name: Android64
+            os: ubuntu-latest
+            target: Android64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: geode-sdk/build-geode-mod@main
+        with:
+          target: ${{ matrix.target }}
+          combine: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GD-AI-${{ matrix.name }}
+          path: build
