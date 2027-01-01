@@ -14,6 +14,9 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         bool initialized = false;
         bool pendingSpike = false;
         float releaseTimer = 0.f;
+        float jumpHoldDuration = 0.075f;
+        float estimatedSpeed = 0.f;
+        float lastFrameX = 0.f;
         float cooldown = 0.f;
         float triggerDistance = 58.f;
         float pendingSpikeX = 0.f;
@@ -136,6 +139,13 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         }
 
         const float x = m_player1->getPositionX();
+        if (dt > 0.0001f) {
+            const float measuredSpeed = std::abs(x - f->lastFrameX) / dt;
+            f->estimatedSpeed = f->estimatedSpeed == 0.f
+                ? measuredSpeed
+                : (f->estimatedSpeed * 0.8f + measuredSpeed * 0.2f);
+        }
+        f->lastFrameX = x;
 
         if (f->lastPlayerX > 100.f && x < f->lastPlayerX - 100.f) {
             f->pendingSpike = false;
@@ -164,7 +174,12 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         if (nearest < f->triggerDistance && nearest > f->triggerDistance - 18.f) {
             m_player1->pushButton(PlayerButton::Jump);
             f->jumpHeld = true;
-            f->releaseTimer = 0.055f;
+            // Variable hold time: maintain the press long enough to model a deliberate
+            // human tap/hold, while scaling conservatively with observed scroll speed.
+            f->jumpHoldDuration = std::clamp(
+                0.065f + f->estimatedSpeed * 0.00018f, 0.065f, 0.18f
+            );
+            f->releaseTimer = f->jumpHoldDuration;
             f->cooldown = 0.22f;
             f->pendingSpike = true;
             f->pendingSpikeX = x + nearest;
