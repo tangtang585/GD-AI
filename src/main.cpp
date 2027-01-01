@@ -6,6 +6,8 @@
 
 using namespace geode::prelude;
 
+enum class GDControlMode { Cube, Ship, Ball, UFO, Wave, Robot, Spider, Swing };
+
 // Offline adaptive spike-jump prototype with per-level JSON learning.
 class $modify(GDAIPlayLayer, PlayLayer) {
     struct Fields {
@@ -13,6 +15,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         bool jumpHeld = false;
         bool initialized = false;
         bool pendingSpike = false;
+        GDControlMode controlMode = GDControlMode::Cube;
         float releaseTimer = 0.f;
         float jumpHoldDuration = 0.075f;
         float estimatedSpeed = 0.f;
@@ -120,6 +123,31 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         refreshToggleLabel();
     }
 
+    GDControlMode detectControlMode() {
+        if (!m_player1) return GDControlMode::Cube;
+        if (m_player1->m_isShip) return GDControlMode::Ship;
+        if (m_player1->m_isBall) return GDControlMode::Ball;
+        if (m_player1->m_isBird) return GDControlMode::UFO;
+        if (m_player1->m_isDart) return GDControlMode::Wave;
+        if (m_player1->m_isRobot) return GDControlMode::Robot;
+        if (m_player1->m_isSpider) return GDControlMode::Spider;
+        if (m_player1->m_isSwing) return GDControlMode::Swing;
+        return GDControlMode::Cube;
+    }
+
+    float baseHoldForMode() {
+        switch (m_fields->controlMode) {
+            case GDControlMode::Ship: return 0.105f;
+            case GDControlMode::Ball: return 0.060f;
+            case GDControlMode::UFO: return 0.055f;
+            case GDControlMode::Wave: return 0.035f;
+            case GDControlMode::Robot: return 0.110f;
+            case GDControlMode::Spider: return 0.045f;
+            case GDControlMode::Swing: return 0.075f;
+            default: return 0.075f;
+        }
+    }
+
     void postUpdate(float dt) {
         PlayLayer::postUpdate(dt);
         loadLearning();
@@ -131,6 +159,8 @@ class $modify(GDAIPlayLayer, PlayLayer) {
 
         if (!f->enabled || !m_player1 || !m_objects) return;
 
+        // Track all standard movement modes so the controller never assumes cube physics.
+        f->controlMode = detectControlMode();
         f->cooldown = std::max(0.f, f->cooldown - dt);
 
         if (f->jumpHeld && (f->releaseTimer -= dt) <= 0.f) {
@@ -177,7 +207,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             // Variable hold time: maintain the press long enough to model a deliberate
             // human tap/hold, while scaling conservatively with observed scroll speed.
             f->jumpHoldDuration = std::clamp(
-                0.065f + f->estimatedSpeed * 0.00018f, 0.065f, 0.18f
+                baseHoldForMode() + f->estimatedSpeed * 0.00018f, 0.025f, 0.18f
             );
             f->releaseTimer = f->jumpHoldDuration;
             f->cooldown = 0.22f;

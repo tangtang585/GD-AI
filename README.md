@@ -2,16 +2,17 @@
 
 Offline Geometry Dash AI mod targeting Geometry Dash 2.2091 on Windows x64 and Android arm64.
 
-## Current input controller
+## Mode-aware controller foundation
 
-- Variable-duration jump presses with explicit release handling
-- Hold duration adapts conservatively to measured horizontal speed
-- ON/OFF controls in gameplay and the pause menu
-- Per-level JSON learning for the current spike-jump heuristic
+- Detects cube, ship, ball, UFO, wave, robot, spider and swing modes
+- Uses a separate input-hold profile for each detected mode
+- Keeps explicit press and release handling
+- Retains the in-game and pause-menu ON/OFF controls
+- Retains per-level JSON adaptation for the current spike-trigger heuristic
 - No API key or network connection required
 
-## Important status
+## Current limitations
 
-This is an incremental controller update, **not a universal solver yet**. The current perception logic still detects a narrow class of spike objects and does not reliably understand every game mode, portal, speed change, moving hazard, slope, or custom mechanic. Human-like hold timing is only an input-control improvement; it does not make the AI understand every level.
+This is **not yet a complete universal level solver**. Per-mode detection and input timing are now in place, but obstacle perception and planning are still limited to the existing spike heuristic. It does not yet reliably solve slopes, orbs, pads, portals, moving hazards, dual-player coordination, platformer routes or arbitrary custom mechanics. Ship, wave and swing need continuous trajectory prediction rather than a jump-at-spike rule.
 
-A genuine general solver still needs mode-aware state estimation, broader object classification, collision/physics prediction, and a tested action planner. Builds and Android in-game behavior must be verified before claiming full support. The MIT license remains omitted until Android device testing passes.
+The next major milestone is a mode-specific state estimator and short-horizon physics/action planner. Builds must pass and Android gameplay must be tested before claiming full support. The MIT license remains intentionally omitted until Android device testing passes.

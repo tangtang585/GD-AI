@@ -6,7 +6,7 @@
   },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "developer": "tangtang585",
-  "description": "Offline adaptive jump controller with variable-duration human-like input and gameplay/pause toggles"
+  "description": "Offline mode-aware Geometry Dash controller foundation with per-mode input timing"
 }
