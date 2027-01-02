@@ -150,6 +150,30 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         }
     }
 
+    bool isHazardObject(int id) {
+        switch (id) {
+            case 2: case 3: case 8: case 9: case 39: case 88: case 89:
+            case 98: case 103: case 137: case 138: case 139:
+            case 144: case 145: case 154: case 155: case 156:
+            case 177: case 178: case 179: case 180: case 181: case 182:
+            case 183: case 184: case 185: case 186: case 187: case 188:
+            case 189: case 205: case 216: case 217: case 218:
+            case 363: case 364: case 365: case 366: case 367: case 368:
+            case 392: case 397: case 398: case 399: case 421: case 422:
+            case 446: case 447: case 448: case 449: case 458: case 459:
+            case 991: case 1701: case 1702: case 1703:
+            case 1705: case 1706: case 1707: case 1708: case 1709: case 1710:
+            case 1711: case 1712: case 1713: case 1714: case 1715: case 1716:
+            case 1717: case 1718: case 1719: case 1720: case 1721: case 1722:
+            case 1723: case 1724: case 1725: case 1726: case 1727: case 1728:
+            case 1729: case 1730: case 1731: case 1732: case 1733:
+            case 1734: case 1735: case 1736: case 2012:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     bool isOrbObject(int id) {
         switch (id) {
             case 36: case 84: case 141: case 1022:
@@ -269,7 +293,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         float nearest = 100000.f;
         const float playerY = m_player1->getPositionY();
         for (auto* obj : CCArrayExt<GameObject>(m_objects)) {
-            if (!obj || obj->m_isDisabled || obj->m_objectID != 8) continue;
+            if (!obj || obj->m_isDisabled || !isHazardObject(obj->m_objectID)) continue;
             const float dx = obj->getPositionX() - x;
             const float dy = std::abs(obj->getPositionY() - playerY);
             const float verticalWindow = m_isPlatformer ? 85.f : 42.f;
