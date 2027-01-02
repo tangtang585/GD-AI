@@ -177,14 +177,15 @@ class $modify(GDAIPlayLayer, PlayLayer) {
 
     float baseHoldForMode(GDControlMode mode) {
         switch (mode) {
-            case GDControlMode::Ship: return 0.105f;
-            case GDControlMode::Ball: return 0.060f;
-            case GDControlMode::UFO: return 0.055f;
-            case GDControlMode::Wave: return 0.035f;
-            case GDControlMode::Robot: return 0.110f;
-            case GDControlMode::Spider: return 0.045f;
-            case GDControlMode::Swing: return 0.075f;
-            default: return 0.075f;
+            // Longer holds give the controller room to make sustained inputs.
+            case GDControlMode::Ship: return 0.240f;
+            case GDControlMode::Ball: return 0.120f;
+            case GDControlMode::UFO: return 0.140f;
+            case GDControlMode::Wave: return 0.100f;
+            case GDControlMode::Robot: return 0.260f;
+            case GDControlMode::Spider: return 0.090f;
+            case GDControlMode::Swing: return 0.220f;
+            default: return 0.180f;
         }
     }
 
@@ -246,7 +247,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             if (std::abs(dx) <= learnedRange && std::abs(dy) <= 24.f) {
                 player->pushButton(PlayerButton::Jump);
                 held = true;
-                release = std::clamp(0.045f + m_fields->holdAdjustments[std::clamp(mode, 0, 7)], 0.02f, 0.14f);
+                release = std::clamp(0.090f + m_fields->holdAdjustments[std::clamp(mode, 0, 7)], 0.03f, 0.35f);
                 cooldown = 0.16f;
                 m_fields->pendingOrb = true;
                 m_fields->pendingOrbX = obj->getPositionX();
@@ -333,7 +334,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->pendingOrb = false;
             f->orbFailureStreak[orbMode] = 0;
             f->orbRanges[orbMode] = std::clamp(f->orbRanges[orbMode] - 0.5f, 12.f, 34.f);
-            f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] - 0.002f, -0.04f, 0.08f);
+            f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] - 0.002f, -0.04f, 0.25f);
             saveLearning();
         }
 
@@ -343,7 +344,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             const int learnedMode = f->pendingModeIndex;
             auto& learnedDistance=f->triggerDistances[learnedMode];
             learnedDistance=std::clamp(learnedDistance-1.25f,30.f,100.f);
-            f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.0015f, -0.04f, 0.08f);
+            f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.0015f, -0.04f, 0.25f);
             f->failureStreak[learnedMode]=0;
             saveLearning();
         }
@@ -372,7 +373,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->jumpHeld = true;
             f->jumpHoldDuration = std::clamp(
                 baseHoldForMode(f->controlMode) + f->estimatedSpeed * 0.00018f,
-                0.025f, 0.18f
+                0.025f, 0.45f
             );
             f->releaseTimer = f->jumpHoldDuration;
             f->cooldown = 0.22f;
@@ -405,10 +406,10 @@ class $modify(GDAIPlayLayer, PlayLayer) {
                 if (impactX <= f->pendingSpikeX + 20.f) {
                     const float correction = std::min(10.f, 3.f + streak * 1.5f);
                     learnedDistance = std::clamp(learnedDistance + correction, 30.f, 100.f);
-                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] + 0.004f, -0.04f, 0.08f);
+                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] + 0.004f, -0.04f, 0.25f);
                 } else {
                     learnedDistance = std::clamp(learnedDistance - 1.f, 30.f, 100.f);
-                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.002f, -0.04f, 0.08f);
+                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.002f, -0.04f, 0.25f);
                 }
                 saveLearning();
             }
@@ -421,7 +422,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
                 auto& streak = f->orbFailureStreak[orbMode];
                 streak = std::min(streak + 1, 8);
                 f->orbRanges[orbMode] = std::clamp(f->orbRanges[orbMode] + std::min(4.f, 1.5f + streak * 0.5f), 12.f, 34.f);
-                f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] + 0.003f, -0.04f, 0.08f);
+                f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] + 0.003f, -0.04f, 0.25f);
                 saveLearning();
             }
         }
