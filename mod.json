@@ -6,7 +6,7 @@
   },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "developer": "tangtang585",
-  "description": "Offline Geometry Dash controller with persistent context-aware learning for classic, platformer, solo and dual play"
+  "description": "Offline Geometry Dash controller with pre-learning profiles and persistent cross-level learning for classic, platformer, solo and dual play"
 }

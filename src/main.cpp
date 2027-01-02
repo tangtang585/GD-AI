@@ -76,10 +76,73 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         static const char* keys[] = {"trigger_Cube","trigger_Ship","trigger_Ball","trigger_UFO","trigger_Wave","trigger_Robot","trigger_Spider","trigger_Swing"};
         return keys[std::clamp(index,0,7)];
     }
+
+    // Seed a conservative prior, then blend in experience gathered from other levels.
+    // These are starting heuristics, not claims of simulated Geometry Dash physics.
+    void applyPreLearning() {
+        static const float triggerSeed[8] = {58.f,64.f,56.f,60.f,68.f,58.f,54.f,62.f};
+        static const float orbSeed[8] = {19.f,20.f,18.f,20.f,21.f,19.f,18.f,20.f};
+        static const float holdSeed[8] = {0.f,0.010f,0.f,0.005f,0.f,0.020f,0.f,0.015f};
+        auto global = Mod::get()->getSavedValue<matjson::Value>("global-prelearning-json", matjson::Value());
+        for (int i=0;i<8;++i) {
+            m_fields->triggerDistances[i] = triggerSeed[i];
+            m_fields->orbRanges[i] = orbSeed[i];
+            m_fields->holdAdjustments[i] = holdSeed[i];
+        }
+        for (int c=0;c<4;++c) for (int i=0;i<8;++i) {
+            const float contextOffset = ((c & 2) ? 4.f : 0.f) + ((c & 1) ? 2.f : 0.f);
+            const auto suffix = std::to_string(c) + "_" + std::to_string(i);
+            const auto triggerKey = std::string("trigger_") + suffix;
+            const auto holdKey = std::string("hold_") + suffix;
+            m_fields->contextTriggerDistances[c][i] = static_cast<float>(
+                global[triggerKey].asDouble().unwrapOr(triggerSeed[i] + contextOffset));
+            m_fields->contextHoldAdjustments[c][i] = static_cast<float>(
+                global[holdKey].asDouble().unwrapOr(holdSeed[i] + ((c & 1) ? 0.005f : 0.f)));
+        }
+        for (int i=0;i<8;++i) {
+            m_fields->orbRanges[i] = static_cast<float>(global[std::string("orb_")+std::to_string(i)].asDouble().unwrapOr(m_fields->orbRanges[i]));
+            m_fields->holdAdjustments[i] = static_cast<float>(global[std::string("orb_hold_")+std::to_string(i)].asDouble().unwrapOr(m_fields->holdAdjustments[i]));
+        }
+    }
+
+    void updateGlobalPreLearning(int context, int mode) {
+        auto global = Mod::get()->getSavedValue<matjson::Value>("global-prelearning-json", matjson::Value());
+        const auto suffix = std::to_string(std::clamp(context,0,3)) + "_" + std::to_string(std::clamp(mode,0,7));
+        const auto triggerKey = std::string("trigger_") + suffix;
+        const auto holdKey = std::string("hold_") + suffix;
+        const auto countKey = std::string("samples_") + suffix;
+        int count = static_cast<int>(global[countKey].asInt().unwrapOr(0));
+        const float oldTrigger = static_cast<float>(global[triggerKey].asDouble().unwrapOr(m_fields->contextTriggerDistances[context][mode]));
+        const float oldHold = static_cast<float>(global[holdKey].asDouble().unwrapOr(m_fields->contextHoldAdjustments[context][mode]));
+        const float alpha = count < 32 ? 1.f / static_cast<float>(count + 1) : 0.03f;
+        global[triggerKey] = oldTrigger + alpha * (m_fields->contextTriggerDistances[context][mode] - oldTrigger);
+        global[holdKey] = oldHold + alpha * (m_fields->contextHoldAdjustments[context][mode] - oldHold);
+        global[countKey] = count + 1;
+        Mod::get()->setSavedValue<matjson::Value>("global-prelearning-json", global);
+    }
+
+    void updateGlobalOrbPreLearning(int mode) {
+        auto global = Mod::get()->getSavedValue<matjson::Value>("global-prelearning-json", matjson::Value());
+        mode = std::clamp(mode,0,7);
+        const auto suffix = std::to_string(mode);
+        const auto rangeKey = std::string("orb_") + suffix;
+        const auto holdKey = std::string("orb_hold_") + suffix;
+        const auto countKey = std::string("orb_samples_") + suffix;
+        int count = static_cast<int>(global[countKey].asInt().unwrapOr(0));
+        const float oldRange = static_cast<float>(global[rangeKey].asDouble().unwrapOr(m_fields->orbRanges[mode]));
+        const float oldHold = static_cast<float>(global[holdKey].asDouble().unwrapOr(m_fields->holdAdjustments[mode]));
+        const float alpha = count < 32 ? 1.f / static_cast<float>(count + 1) : 0.03f;
+        global[rangeKey] = oldRange + alpha * (m_fields->orbRanges[mode] - oldRange);
+        global[holdKey] = oldHold + alpha * (m_fields->holdAdjustments[mode] - oldHold);
+        global[countKey] = count + 1;
+        Mod::get()->setSavedValue<matjson::Value>("global-prelearning-json", global);
+    }
+
     void loadLearning() {
         auto& f = m_fields;
         if (f->initialized) return;
         f->levelID = m_level ? m_level->m_levelID : 0;
+        applyPreLearning();
         auto allLevels = Mod::get()->getSavedValue<matjson::Value>(
             "level-learning-json", matjson::Value()
         );
@@ -127,6 +190,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         );
         matjson::Value data;
         data["levelID"] = f->levelID;
+        data["preLearningVersion"] = 1;
         for (int i=0;i<8;++i) data[modeLearningKey(i)]=f->triggerDistances[i];
         data["successfulJumps"] = f->successfulJumps;
         data["failedJumps"] = f->failedJumps;
@@ -362,6 +426,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->orbFailureStreak[orbMode] = 0;
             f->orbRanges[orbMode] = std::clamp(f->orbRanges[orbMode] - 0.5f, 12.f, 34.f);
             f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] - 0.002f, -0.04f, 0.25f);
+            updateGlobalOrbPreLearning(orbMode);
             saveLearning();
         }
 
@@ -374,6 +439,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             learnedDistance = std::clamp(learnedDistance - 1.25f, 30.f, 120.f);
             f->contextHoldAdjustments[context][learnedMode] = std::clamp(f->contextHoldAdjustments[context][learnedMode] - 0.005f, -0.04f, 0.30f);
             f->failureStreak[learnedMode]=0;
+            updateGlobalPreLearning(context, learnedMode);
             saveLearning();
         }
 
@@ -465,6 +531,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
                     learnedDistance = std::clamp(learnedDistance - 1.f, 30.f, 120.f);
                     holdAdjustment = std::clamp(holdAdjustment - 0.004f, -0.04f, 0.30f);
                 }
+                updateGlobalPreLearning(context, learnedMode);
                 saveLearning();
             }
         }
@@ -477,6 +544,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
                 streak = std::min(streak + 1, 8);
                 f->orbRanges[orbMode] = std::clamp(f->orbRanges[orbMode] + std::min(4.f, 1.5f + streak * 0.5f), 12.f, 34.f);
                 f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] + 0.003f, -0.04f, 0.25f);
+                updateGlobalOrbPreLearning(orbMode);
                 saveLearning();
             }
         }
