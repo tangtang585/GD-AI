@@ -352,13 +352,21 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         if (f->pendingSpike || f->cooldown > 0.f) return;
 
         float nearest = 100000.f;
+        float nextNearest = 100000.f;
         const float playerY = m_player1->getPositionY();
         for (auto* obj : CCArrayExt<GameObject>(m_objects)) {
             if (!obj || obj->m_isDisabled || !isHazardObject(obj->m_objectID)) continue;
             const float dx = obj->getPositionX() - x;
             const float dy = std::abs(obj->getPositionY() - playerY);
             const float verticalWindow = m_isPlatformer ? 85.f : 42.f;
-            if (dx > 0.f && dx < nearest && dy < verticalWindow) nearest = dx;
+            if (dx > 0.f && dy < verticalWindow) {
+                if (dx < nearest) {
+                    nextNearest = nearest;
+                    nearest = dx;
+                } else if (dx > nearest + 30.f && dx < nextNearest) {
+                    nextNearest = dx;
+                }
+            }
         }
 
         // Use a speed-aware lookahead and accept the whole approach window.
@@ -371,11 +379,25 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             m_player1->pushButton(PlayerButton::Jump);
             if (dualNow && m_player2) m_player2->pushButton(PlayerButton::Jump);
             f->jumpHeld = true;
-            f->jumpHoldDuration = std::clamp(
+            const float normalHold = std::clamp(
                 baseHoldForMode(f->controlMode) + f->estimatedSpeed * 0.00018f +
                     f->holdAdjustments[modeIndex(f->controlMode)],
                 0.05f, 0.75f
             );
+            f->jumpHoldDuration = normalHold;
+            // Sustained-control modes can keep the input down across a long clear
+            // gap, but only when a later detected hazard gives us a release target.
+            const bool sustainedMode = f->controlMode == GDControlMode::Ship ||
+                f->controlMode == GDControlMode::Wave ||
+                f->controlMode == GDControlMode::Swing;
+            if (sustainedMode && nextNearest < 100000.f && f->estimatedSpeed > 1.f) {
+                const float releaseLead = std::max(35.f, f->estimatedSpeed * 0.18f);
+                const float clearGap = std::max(0.f, nextNearest - nearest - releaseLead);
+                const float adaptiveHold = clearGap / f->estimatedSpeed;
+                f->jumpHoldDuration = std::clamp(
+                    std::max(normalHold, adaptiveHold), normalHold, 12.0f
+                );
+            }
             f->releaseTimer = f->jumpHoldDuration;
             f->cooldown = 0.22f;
             f->pendingSpike = true;

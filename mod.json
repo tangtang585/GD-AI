@@ -6,7 +6,7 @@
   },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "developer": "tangtang585",
-  "description": "Offline Geometry Dash controller with adaptive learning and fixed and extended long-hold input timing"
+  "description": "Offline Geometry Dash controller with adaptive learning and adaptive long-hold timing up to 12 seconds when a clear gap is detected"
 }
