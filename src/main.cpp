@@ -35,6 +35,9 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         float triggerDistances[8] = {58.f,58.f,58.f,58.f,58.f,58.f,58.f,58.f};
         float orbRanges[8] = {19.f,19.f,19.f,19.f,19.f,19.f,19.f,19.f};
         float holdAdjustments[8] = {};
+        // Separate learned timing for classic/platformer and solo/dual contexts.
+        float contextTriggerDistances[4][8] = {};
+        float contextHoldAdjustments[4][8] = {};
         float pendingOrbX = 0.f;
         float pendingSpikeX = 0.f;
         float pendingTriggerX = 0.f;
@@ -66,6 +69,9 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         }
         return 0;
     }
+    int learningContext() {
+        return (m_isPlatformer ? 2 : 0) + (m_gameState.m_isDualMode ? 1 : 0);
+    }
     const char* modeLearningKey(int index) {
         static const char* keys[] = {"trigger_Cube","trigger_Ship","trigger_Ball","trigger_UFO","trigger_Wave","trigger_Robot","trigger_Spider","trigger_Swing"};
         return keys[std::clamp(index,0,7)];
@@ -88,11 +94,27 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             for (int i=0;i<8;++i) f->holdAdjustments[i]=static_cast<float>(data[std::string("hold_")+std::to_string(i)].asDouble().unwrapOr(0.0));
             for (int i=0;i<8;++i) f->orbFailureStreak[i]=static_cast<int>(data[std::string("orb_fail_")+std::to_string(i)].asInt().unwrapOr(0));
             for (int i=0;i<8;++i) f->portalModeTransitions[i]=static_cast<int>(data[std::string("portal_mode_")+std::to_string(i)].asInt().unwrapOr(0));
+            for (int c=0;c<4;++c) for (int i=0;i<8;++i) {
+                const auto suffix = std::to_string(c) + "_" + std::to_string(i);
+                f->contextTriggerDistances[c][i] = static_cast<float>(data[std::string("ctx_trigger_")+suffix].asDouble().unwrapOr(f->triggerDistances[i]));
+                f->contextHoldAdjustments[c][i] = static_cast<float>(data[std::string("ctx_hold_")+suffix].asDouble().unwrapOr(f->holdAdjustments[i]));
+            }
+        }
+        // Migrate older saves: initialize each context from the prior per-mode values.
+        for (int c=0;c<4;++c) for (int i=0;i<8;++i) {
+            if (f->contextTriggerDistances[c][i] <= 0.f)
+                f->contextTriggerDistances[c][i] = f->triggerDistances[i];
+            if (f->contextHoldAdjustments[c][i] == 0.f)
+                f->contextHoldAdjustments[c][i] = f->holdAdjustments[i];
         }
         for (int i=0;i<8;++i) {
             f->triggerDistances[i]=std::clamp(f->triggerDistances[i],30.f,100.f);
             f->orbRanges[i]=std::clamp(f->orbRanges[i],12.f,34.f);
             f->holdAdjustments[i]=std::clamp(f->holdAdjustments[i],-0.04f,0.30f);
+        }
+        for (int c=0;c<4;++c) for (int i=0;i<8;++i) {
+            f->contextTriggerDistances[c][i] = std::clamp(f->contextTriggerDistances[c][i], 30.f, 120.f);
+            f->contextHoldAdjustments[c][i] = std::clamp(f->contextHoldAdjustments[c][i], -0.04f, 0.30f);
         }
         f->enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
         f->initialized = true;
@@ -113,6 +135,11 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         for (int i=0;i<8;++i) data[std::string("hold_")+std::to_string(i)]=f->holdAdjustments[i];
         for (int i=0;i<8;++i) data[std::string("orb_fail_")+std::to_string(i)]=f->orbFailureStreak[i];
         for (int i=0;i<8;++i) data[std::string("portal_mode_")+std::to_string(i)]=f->portalModeTransitions[i];
+        for (int c=0;c<4;++c) for (int i=0;i<8;++i) {
+            const auto suffix = std::to_string(c) + "_" + std::to_string(i);
+            data[std::string("ctx_trigger_")+suffix] = f->contextTriggerDistances[c][i];
+            data[std::string("ctx_hold_")+suffix] = f->contextHoldAdjustments[c][i];
+        }
         allLevels[levelKey()] = data;
         Mod::get()->setSavedValue<matjson::Value>("level-learning-json", allLevels);
     }
@@ -342,9 +369,10 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->pendingSpike = false;
             ++f->successfulJumps;
             const int learnedMode = f->pendingModeIndex;
-            auto& learnedDistance=f->triggerDistances[learnedMode];
-            learnedDistance=std::clamp(learnedDistance-1.25f,30.f,100.f);
-            f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.005f, -0.04f, 0.30f);
+            const int context = learningContext();
+            auto& learnedDistance = f->contextTriggerDistances[context][learnedMode];
+            learnedDistance = std::clamp(learnedDistance - 1.25f, 30.f, 120.f);
+            f->contextHoldAdjustments[context][learnedMode] = std::clamp(f->contextHoldAdjustments[context][learnedMode] - 0.005f, -0.04f, 0.30f);
             f->failureStreak[learnedMode]=0;
             saveLearning();
         }
@@ -358,7 +386,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             if (!obj || obj->m_isDisabled || !isHazardObject(obj->m_objectID)) continue;
             const float dx = obj->getPositionX() - x;
             const float dy = std::abs(obj->getPositionY() - playerY);
-            const float verticalWindow = m_isPlatformer ? 85.f : 42.f;
+            const float verticalWindow = m_isPlatformer ? 110.f : 42.f;
             if (dx > 0.f && dy < verticalWindow) {
                 if (dx < nearest) {
                     nextNearest = nearest;
@@ -373,7 +401,8 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         // The old narrow 18-unit band could be skipped entirely on fast frames,
         // leaving the player to pass a spike without ever issuing a jump.
         const float frameLead = f->estimatedSpeed * std::max(dt, 0.f) * 1.5f;
-        auto& learnedDistance=f->triggerDistances[modeIndex(f->controlMode)];
+        const int activeContext = learningContext();
+        auto& learnedDistance = f->contextTriggerDistances[activeContext][modeIndex(f->controlMode)];
         const float triggerThreshold=learnedDistance+frameLead;
         if (nearest > 0.f && nearest <= triggerThreshold) {
             m_player1->pushButton(PlayerButton::Jump);
@@ -381,7 +410,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->jumpHeld = true;
             const float normalHold = std::clamp(
                 baseHoldForMode(f->controlMode) + f->estimatedSpeed * 0.00018f +
-                    f->holdAdjustments[modeIndex(f->controlMode)],
+                    f->contextHoldAdjustments[activeContext][modeIndex(f->controlMode)],
                 0.05f, 0.75f
             );
             f->jumpHoldDuration = normalHold;
@@ -421,18 +450,20 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             if (relatedImpact) {
                 ++f->failedJumps;
                 const int learnedMode = f->pendingModeIndex;
-                auto& learnedDistance = f->triggerDistances[learnedMode];
+                const int context = learningContext();
+                auto& learnedDistance = f->contextTriggerDistances[context][learnedMode];
+                auto& holdAdjustment = f->contextHoldAdjustments[context][learnedMode];
                 auto& streak = f->failureStreak[learnedMode];
                 streak = std::min(streak + 1, 8);
                 // Repeated misses move the next attempt noticeably earlier.
                 // Use the collision object's X rather than the player's reset position.
                 if (impactX <= f->pendingSpikeX + 20.f) {
                     const float correction = std::min(10.f, 3.f + streak * 1.5f);
-                    learnedDistance = std::clamp(learnedDistance + correction, 30.f, 100.f);
-                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] + 0.015f, -0.04f, 0.30f);
+                    learnedDistance = std::clamp(learnedDistance + correction, 30.f, 120.f);
+                    holdAdjustment = std::clamp(holdAdjustment + 0.015f, -0.04f, 0.30f);
                 } else {
-                    learnedDistance = std::clamp(learnedDistance - 1.f, 30.f, 100.f);
-                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.004f, -0.04f, 0.30f);
+                    learnedDistance = std::clamp(learnedDistance - 1.f, 30.f, 120.f);
+                    holdAdjustment = std::clamp(holdAdjustment - 0.004f, -0.04f, 0.30f);
                 }
                 saveLearning();
             }
