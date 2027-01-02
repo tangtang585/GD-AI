@@ -16,6 +16,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         bool initialized = false;
         bool hasSpeedSample = false;
         bool pendingSpike = false;
+        bool pendingOrb = false;
         bool wasDual = false;
         bool wasPlatformer = false;
         bool orbHeld1 = false;
@@ -32,10 +33,17 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         float lastFrameX = 0.f;
         float cooldown = 0.f;
         float triggerDistances[8] = {58.f,58.f,58.f,58.f,58.f,58.f,58.f,58.f};
+        float orbRanges[8] = {19.f,19.f,19.f,19.f,19.f,19.f,19.f,19.f};
+        float holdAdjustments[8] = {};
+        float pendingOrbX = 0.f;
         float pendingSpikeX = 0.f;
         float pendingTriggerX = 0.f;
         int pendingModeIndex = 0;
         int failureStreak[8] = {};
+        int orbFailureStreak[8] = {};
+        int portalModeTransitions[8] = {};
+        int pendingOrbMode = 0;
+        int lastObservedMode = 0;
         float lastPlayerX = 0.f;
         float lastPortalX = -10000.f;
         float lastPlayerSpeed = 0.f;
@@ -76,8 +84,16 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->successfulJumps = static_cast<int>(data["successfulJumps"].asInt().unwrapOr(0));
             f->failedJumps = static_cast<int>(data["failedJumps"].asInt().unwrapOr(0));
             for (int i=0;i<8;++i) f->failureStreak[i]=static_cast<int>(data[std::string("failure_")+std::to_string(i)].asInt().unwrapOr(0));
+            for (int i=0;i<8;++i) f->orbRanges[i]=static_cast<float>(data[std::string("orb_")+std::to_string(i)].asDouble().unwrapOr(19.0));
+            for (int i=0;i<8;++i) f->holdAdjustments[i]=static_cast<float>(data[std::string("hold_")+std::to_string(i)].asDouble().unwrapOr(0.0));
+            for (int i=0;i<8;++i) f->orbFailureStreak[i]=static_cast<int>(data[std::string("orb_fail_")+std::to_string(i)].asInt().unwrapOr(0));
+            for (int i=0;i<8;++i) f->portalModeTransitions[i]=static_cast<int>(data[std::string("portal_mode_")+std::to_string(i)].asInt().unwrapOr(0));
         }
-        for (int i=0;i<8;++i) f->triggerDistances[i]=std::clamp(f->triggerDistances[i],30.f,100.f);
+        for (int i=0;i<8;++i) {
+            f->triggerDistances[i]=std::clamp(f->triggerDistances[i],30.f,100.f);
+            f->orbRanges[i]=std::clamp(f->orbRanges[i],12.f,34.f);
+            f->holdAdjustments[i]=std::clamp(f->holdAdjustments[i],-0.04f,0.08f);
+        }
         f->enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
         f->initialized = true;
     }
@@ -93,6 +109,10 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         data["successfulJumps"] = f->successfulJumps;
         data["failedJumps"] = f->failedJumps;
         for (int i=0;i<8;++i) data[std::string("failure_")+std::to_string(i)]=f->failureStreak[i];
+        for (int i=0;i<8;++i) data[std::string("orb_")+std::to_string(i)]=f->orbRanges[i];
+        for (int i=0;i<8;++i) data[std::string("hold_")+std::to_string(i)]=f->holdAdjustments[i];
+        for (int i=0;i<8;++i) data[std::string("orb_fail_")+std::to_string(i)]=f->orbFailureStreak[i];
+        for (int i=0;i<8;++i) data[std::string("portal_mode_")+std::to_string(i)]=f->portalModeTransitions[i];
         allLevels[levelKey()] = data;
         Mod::get()->setSavedValue<matjson::Value>("level-learning-json", allLevels);
     }
@@ -204,7 +224,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
 
     // Orbs only activate when a jump input overlaps the orb. Pads remain game-controlled.
     void updateOrbInput(PlayerObject* player, bool& held, float& release,
-                        float& cooldown, float dt) {
+                        float& cooldown, float dt, int mode) {
         if (!player || !m_objects) return;
         cooldown = std::max(0.f, cooldown - dt);
         if (held) {
@@ -222,11 +242,15 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             const float dx = obj->getPositionX() - pos.x;
             const float dy = obj->getPositionY() - pos.y;
             // Small contact window avoids firing at distant orbs on the same lane.
-            if (std::abs(dx) <= 19.f && std::abs(dy) <= 24.f) {
+            const float learnedRange = m_fields->orbRanges[std::clamp(mode, 0, 7)];
+            if (std::abs(dx) <= learnedRange && std::abs(dy) <= 24.f) {
                 player->pushButton(PlayerButton::Jump);
                 held = true;
-                release = 0.045f;
+                release = std::clamp(0.045f + m_fields->holdAdjustments[std::clamp(mode, 0, 7)], 0.02f, 0.14f);
                 cooldown = 0.16f;
+                m_fields->pendingOrb = true;
+                m_fields->pendingOrbX = obj->getPositionX();
+                m_fields->pendingOrbMode = std::clamp(mode, 0, 7);
                 ++m_fields->orbActivations;
                 break;
             }
@@ -265,11 +289,17 @@ class $modify(GDAIPlayLayer, PlayLayer) {
                 f->lastPortalX = m_player1->getPositionX();
             }
         }
+        const int currentModeIndex = modeIndex(f->controlMode);
+        if (currentModeIndex != f->lastObservedMode) {
+            ++f->portalModeTransitions[currentModeIndex];
+            f->lastObservedMode = currentModeIndex;
+            saveLearning();
+        }
         f->lastPlayerSpeed = playerSpeed;
 
-        updateOrbInput(m_player1, f->orbHeld1, f->orbRelease1, f->orbCooldown1, dt);
+        updateOrbInput(m_player1, f->orbHeld1, f->orbRelease1, f->orbCooldown1, dt, modeIndex(f->controlMode));
         if (dualNow && m_player2) {
-            updateOrbInput(m_player2, f->orbHeld2, f->orbRelease2, f->orbCooldown2, dt);
+            updateOrbInput(m_player2, f->orbHeld2, f->orbRelease2, f->orbCooldown2, dt, modeIndex(f->controlMode2));
         } else if (m_player2 && f->orbHeld2) {
             m_player2->releaseButton(PlayerButton::Jump);
             f->orbHeld2 = false;
@@ -298,12 +328,22 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->pendingSpike = false;
         f->lastPlayerX = x;
 
+        if (f->pendingOrb && x > f->pendingOrbX + 30.f) {
+            const int orbMode = f->pendingOrbMode;
+            f->pendingOrb = false;
+            f->orbFailureStreak[orbMode] = 0;
+            f->orbRanges[orbMode] = std::clamp(f->orbRanges[orbMode] - 0.5f, 12.f, 34.f);
+            f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] - 0.002f, -0.04f, 0.08f);
+            saveLearning();
+        }
+
         if (f->pendingSpike && x > f->pendingSpikeX + 30.f) {
             f->pendingSpike = false;
             ++f->successfulJumps;
             const int learnedMode = f->pendingModeIndex;
             auto& learnedDistance=f->triggerDistances[learnedMode];
             learnedDistance=std::clamp(learnedDistance-1.25f,30.f,100.f);
+            f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.0015f, -0.04f, 0.08f);
             f->failureStreak[learnedMode]=0;
             saveLearning();
         }
@@ -365,9 +405,23 @@ class $modify(GDAIPlayLayer, PlayLayer) {
                 if (impactX <= f->pendingSpikeX + 20.f) {
                     const float correction = std::min(10.f, 3.f + streak * 1.5f);
                     learnedDistance = std::clamp(learnedDistance + correction, 30.f, 100.f);
+                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] + 0.004f, -0.04f, 0.08f);
                 } else {
                     learnedDistance = std::clamp(learnedDistance - 1.f, 30.f, 100.f);
+                    f->holdAdjustments[learnedMode] = std::clamp(f->holdAdjustments[learnedMode] - 0.002f, -0.04f, 0.08f);
                 }
+                saveLearning();
+            }
+        }
+        if (f->pendingOrb && player && (player == m_player1 || (m_gameState.m_isDualMode && player == m_player2))) {
+            const bool orbRelated = !object || isHazardObject(object->m_objectID);
+            f->pendingOrb = false;
+            if (orbRelated) {
+                const int orbMode = f->pendingOrbMode;
+                auto& streak = f->orbFailureStreak[orbMode];
+                streak = std::min(streak + 1, 8);
+                f->orbRanges[orbMode] = std::clamp(f->orbRanges[orbMode] + std::min(4.f, 1.5f + streak * 0.5f), 12.f, 34.f);
+                f->holdAdjustments[orbMode] = std::clamp(f->holdAdjustments[orbMode] + 0.003f, -0.04f, 0.08f);
                 saveLearning();
             }
         }
