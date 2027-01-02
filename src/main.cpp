@@ -33,6 +33,9 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         float cooldown = 0.f;
         float triggerDistances[8] = {58.f,58.f,58.f,58.f,58.f,58.f,58.f,58.f};
         float pendingSpikeX = 0.f;
+        float pendingTriggerX = 0.f;
+        int pendingModeIndex = 0;
+        int failureStreak[8] = {};
         float lastPlayerX = 0.f;
         float lastPortalX = -10000.f;
         float lastPlayerSpeed = 0.f;
@@ -72,6 +75,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             for (int i=0;i<8;++i) f->triggerDistances[i]=static_cast<float>(data[modeLearningKey(i)].asDouble().unwrapOr(58.0));
             f->successfulJumps = static_cast<int>(data["successfulJumps"].asInt().unwrapOr(0));
             f->failedJumps = static_cast<int>(data["failedJumps"].asInt().unwrapOr(0));
+            for (int i=0;i<8;++i) f->failureStreak[i]=static_cast<int>(data[std::string("failure_")+std::to_string(i)].asInt().unwrapOr(0));
         }
         for (int i=0;i<8;++i) f->triggerDistances[i]=std::clamp(f->triggerDistances[i],30.f,100.f);
         f->enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
@@ -88,6 +92,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         for (int i=0;i<8;++i) data[modeLearningKey(i)]=f->triggerDistances[i];
         data["successfulJumps"] = f->successfulJumps;
         data["failedJumps"] = f->failedJumps;
+        for (int i=0;i<8;++i) data[std::string("failure_")+std::to_string(i)]=f->failureStreak[i];
         allLevels[levelKey()] = data;
         Mod::get()->setSavedValue<matjson::Value>("level-learning-json", allLevels);
     }
@@ -296,8 +301,10 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         if (f->pendingSpike && x > f->pendingSpikeX + 30.f) {
             f->pendingSpike = false;
             ++f->successfulJumps;
-            auto& learnedDistance=f->triggerDistances[modeIndex(f->controlMode)];
-            learnedDistance=std::clamp(learnedDistance-0.35f,30.f,100.f);
+            const int learnedMode = f->pendingModeIndex;
+            auto& learnedDistance=f->triggerDistances[learnedMode];
+            learnedDistance=std::clamp(learnedDistance-1.25f,30.f,100.f);
+            f->failureStreak[learnedMode]=0;
             saveLearning();
         }
 
@@ -331,6 +338,8 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             f->cooldown = 0.22f;
             f->pendingSpike = true;
             f->pendingSpikeX = x + nearest;
+            f->pendingTriggerX = x;
+            f->pendingModeIndex = modeIndex(f->controlMode);
         }
     }
 
@@ -339,13 +348,28 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         auto& f = m_fields;
         if ((player == m_player1 || (m_gameState.m_isDualMode && player == m_player2))
             && f->pendingSpike) {
+            const float impactX = object ? object->getPositionX()
+                : (player ? player->getPositionX() : f->pendingSpikeX);
+            const bool relatedImpact = !object ||
+                (isHazardObject(object->m_objectID) &&
+                 std::abs(impactX - f->pendingSpikeX) <= 90.f);
             f->pendingSpike = false;
-            ++f->failedJumps;
-            const float deathX=player?player->getPositionX():f->pendingSpikeX;
-            auto& learnedDistance=f->triggerDistances[modeIndex(f->controlMode)];
-            if(deathX<f->pendingSpikeX) learnedDistance=std::clamp(learnedDistance+1.0f,30.f,100.f);
-            else learnedDistance=std::clamp(learnedDistance-0.5f,30.f,100.f);
-            saveLearning();
+            if (relatedImpact) {
+                ++f->failedJumps;
+                const int learnedMode = f->pendingModeIndex;
+                auto& learnedDistance = f->triggerDistances[learnedMode];
+                auto& streak = f->failureStreak[learnedMode];
+                streak = std::min(streak + 1, 8);
+                // Repeated misses move the next attempt noticeably earlier.
+                // Use the collision object's X rather than the player's reset position.
+                if (impactX <= f->pendingSpikeX + 20.f) {
+                    const float correction = std::min(10.f, 3.f + streak * 1.5f);
+                    learnedDistance = std::clamp(learnedDistance + correction, 30.f, 100.f);
+                } else {
+                    learnedDistance = std::clamp(learnedDistance - 1.f, 30.f, 100.f);
+                }
+                saveLearning();
+            }
         }
         PlayLayer::destroyPlayer(player, object);
     }
