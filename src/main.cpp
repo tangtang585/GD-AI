@@ -31,7 +31,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         float estimatedSpeed = 0.f;
         float lastFrameX = 0.f;
         float cooldown = 0.f;
-        float triggerDistance = 58.f;
+        float triggerDistances[8] = {58.f,58.f,58.f,58.f,58.f,58.f,58.f,58.f};
         float pendingSpikeX = 0.f;
         float lastPlayerX = 0.f;
         float lastPortalX = -10000.f;
@@ -46,6 +46,19 @@ class $modify(GDAIPlayLayer, PlayLayer) {
 
     std::string levelKey() { return std::to_string(m_fields->levelID); }
 
+    int modeIndex(GDControlMode mode) {
+        switch (mode) {
+            case GDControlMode::Cube: return 0; case GDControlMode::Ship: return 1;
+            case GDControlMode::Ball: return 2; case GDControlMode::UFO: return 3;
+            case GDControlMode::Wave: return 4; case GDControlMode::Robot: return 5;
+            case GDControlMode::Spider: return 6; case GDControlMode::Swing: return 7;
+        }
+        return 0;
+    }
+    const char* modeLearningKey(int index) {
+        static const char* keys[] = {"trigger_Cube","trigger_Ship","trigger_Ball","trigger_UFO","trigger_Wave","trigger_Robot","trigger_Spider","trigger_Swing"};
+        return keys[std::clamp(index,0,7)];
+    }
     void loadLearning() {
         auto& f = m_fields;
         if (f->initialized) return;
@@ -56,11 +69,11 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         auto key = levelKey();
         if (allLevels.contains(key)) {
             auto const& data = allLevels[key];
-            f->triggerDistance = static_cast<float>(data["triggerDistance"].asDouble().unwrapOr(58.0));
+            for (int i=0;i<8;++i) f->triggerDistances[i]=static_cast<float>(data[modeLearningKey(i)].asDouble().unwrapOr(58.0));
             f->successfulJumps = static_cast<int>(data["successfulJumps"].asInt().unwrapOr(0));
             f->failedJumps = static_cast<int>(data["failedJumps"].asInt().unwrapOr(0));
         }
-        f->triggerDistance = std::clamp(f->triggerDistance, 42.f, 72.f);
+        for (int i=0;i<8;++i) f->triggerDistances[i]=std::clamp(f->triggerDistances[i],30.f,100.f);
         f->enabled = Mod::get()->getSavedValue<bool>("ai-enabled", true);
         f->initialized = true;
     }
@@ -72,7 +85,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         );
         matjson::Value data;
         data["levelID"] = f->levelID;
-        data["triggerDistance"] = f->triggerDistance;
+        for (int i=0;i<8;++i) data[modeLearningKey(i)]=f->triggerDistances[i];
         data["successfulJumps"] = f->successfulJumps;
         data["failedJumps"] = f->failedJumps;
         allLevels[levelKey()] = data;
@@ -283,8 +296,8 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         if (f->pendingSpike && x > f->pendingSpikeX + 30.f) {
             f->pendingSpike = false;
             ++f->successfulJumps;
-            if (f->successfulJumps % 3 == 0)
-                f->triggerDistance = std::max(42.f, f->triggerDistance - 0.5f);
+            auto& learnedDistance=f->triggerDistances[modeIndex(f->controlMode)];
+            learnedDistance=std::clamp(learnedDistance-0.35f,30.f,100.f);
             saveLearning();
         }
 
@@ -304,7 +317,8 @@ class $modify(GDAIPlayLayer, PlayLayer) {
         // The old narrow 18-unit band could be skipped entirely on fast frames,
         // leaving the player to pass a spike without ever issuing a jump.
         const float frameLead = f->estimatedSpeed * std::max(dt, 0.f) * 1.5f;
-        const float triggerThreshold = f->triggerDistance + frameLead;
+        auto& learnedDistance=f->triggerDistances[modeIndex(f->controlMode)];
+        const float triggerThreshold=learnedDistance+frameLead;
         if (nearest > 0.f && nearest <= triggerThreshold) {
             m_player1->pushButton(PlayerButton::Jump);
             if (dualNow && m_player2) m_player2->pushButton(PlayerButton::Jump);
@@ -327,7 +341,10 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             && f->pendingSpike) {
             f->pendingSpike = false;
             ++f->failedJumps;
-            f->triggerDistance = std::min(72.f, f->triggerDistance + 1.5f);
+            const float deathX=player?player->getPositionX():f->pendingSpikeX;
+            auto& learnedDistance=f->triggerDistances[modeIndex(f->controlMode)];
+            if(deathX<f->pendingSpikeX) learnedDistance=std::clamp(learnedDistance+1.0f,30.f,100.f);
+            else learnedDistance=std::clamp(learnedDistance-0.5f,30.f,100.f);
             saveLearning();
         }
         PlayLayer::destroyPlayer(player, object);

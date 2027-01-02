@@ -6,7 +6,7 @@
   },
   "id": "tangtang585.gd-ai",
   "name": "GD-AI",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "developer": "tangtang585",
-  "description": "Offline Geometry Dash controller with expanded hazard detection"
+  "description": "Offline Geometry Dash controller with per-mode adaptive learning"
 }
