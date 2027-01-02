@@ -112,7 +112,7 @@ class $modify(GDAIPlayLayer, PlayLayer) {
             auto label = CCLabelBMFont::create(
                 m_fields->enabled ? "GD-AI: ON" : "GD-AI: OFF", "bigFont.fnt"
             );
-            label->setScale(1.35f);
+            label->setScale(0.95f);
             auto item = CCMenuItemLabel::create(
                 label, this, menu_selector(GDAIPlayLayer::onToggleAI)
             );
@@ -338,7 +338,7 @@ class $modify(GDAIPauseLayer, PauseLayer) {
             Mod::get()->getSavedValue<bool>("ai-enabled", true) ? "GD-AI: ON" : "GD-AI: OFF",
             "bigFont.fnt"
         );
-        label->setScale(1.25f);
+        label->setScale(0.95f);
         auto item = CCMenuItemLabel::create(
             label, this, menu_selector(GDAIPauseLayer::onToggleAIFromPause)
         );
